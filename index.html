@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FBX Viewer</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg: #0f1117;
+        --sidebar: #161b26;
+        --border: #2a3142;
+        --text: #e8eaef;
+        --muted: #8b93a7;
+        --accent: #5b8def;
+        --accent-hover: #7aa3f5;
+        --active: #1e2a44;
+      }
+
+      html,
+      body {
+        height: 100%;
+        overflow: hidden;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+
+      body {
+        display: flex;
+      }
+
+      #sidebar {
+        width: 280px;
+        min-width: 280px;
+        display: flex;
+        flex-direction: column;
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+      }
+
+      #sidebar header {
+        padding: 1rem;
+        border-bottom: 1px solid var(--border);
+      }
+
+      #sidebar h1 {
+        font-size: 1rem;
+        font-weight: 600;
+        margin-bottom: 0.75rem;
+      }
+
+      #search {
+        width: 100%;
+        padding: 0.5rem 0.65rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 0.875rem;
+        outline: none;
+      }
+
+      #search:focus {
+        border-color: var(--accent);
+      }
+
+      #file-list {
+        list-style: none;
+        overflow-y: auto;
+        flex: 1;
+        padding: 0.5rem;
+      }
+
+      #file-list li.group-label {
+        padding: 0.6rem 0.5rem 0.25rem;
+        font-size: 0.7rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+
+      #file-list button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 0.45rem 0.6rem;
+        border: none;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        font-size: 0.8125rem;
+        cursor: pointer;
+        line-height: 1.35;
+      }
+
+      #file-list button:hover {
+        background: rgba(255, 255, 255, 0.05);
+      }
+
+      #file-list button.active {
+        background: var(--active);
+        color: var(--accent-hover);
+      }
+
+      #viewport {
+        flex: 1;
+        position: relative;
+      }
+
+      #viewport canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      #loading {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(15, 17, 23, 0.7);
+        font-size: 0.95rem;
+        color: var(--muted);
+        pointer-events: none;
+      }
+
+      #loading.visible {
+        display: flex;
+      }
+
+      #loading.error {
+        color: #f07178;
+      }
+
+      #hud {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.75rem 1rem;
+        background: linear-gradient(transparent, rgba(15, 17, 23, 0.85));
+        pointer-events: none;
+      }
+
+      #hud > * {
+        pointer-events: auto;
+      }
+
+      #current-file {
+        font-size: 0.875rem;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 40%;
+      }
+
+      #controls {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        font-size: 0.8125rem;
+      }
+
+      #btn-play {
+        width: 2rem;
+        height: 2rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--sidebar);
+        color: var(--text);
+        cursor: pointer;
+        font-size: 0.75rem;
+      }
+
+      #btn-play:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+
+      #btn-play:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      #controls label {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        color: var(--muted);
+      }
+
+      #controls input[type='range'] {
+        width: 80px;
+        accent-color: var(--accent);
+      }
+
+      #speed-val {
+        min-width: 2.5rem;
+        color: var(--text);
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.175.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.175.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <aside id="sidebar">
+      <header>
+        <h1>FBX Viewer</h1>
+        <input type="search" id="search" placeholder="Search animations…" autocomplete="off" />
+      </header>
+      <ul id="file-list"></ul>
+    </aside>
+    <main id="viewport">
+      <div id="loading">Loading…</div>
+      <div id="hud">
+        <span id="current-file">Select a file</span>
+        <div id="controls">
+          <button id="btn-play" title="Play / Pause" disabled>—</button>
+          <label>
+            Speed
+            <input type="range" id="speed" min="0.1" max="3" step="0.1" value="1" />
+            <span id="speed-val">1.0×</span>
+          </label>
+          <label>
+            <input type="checkbox" id="loop" checked />
+            Loop
+          </label>
+        </div>
+      </div>
+    </main>
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+      import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+      const BASE_CHARACTER = 'Erika Archer.fbx';
+
+      const viewport = document.getElementById('viewport');
+      const fileList = document.getElementById('file-list');
+      const searchInput = document.getElementById('search');
+      const loadingEl = document.getElementById('loading');
+      const currentFileEl = document.getElementById('current-file');
+      const btnPlay = document.getElementById('btn-play');
+      const speedInput = document.getElementById('speed');
+      const speedVal = document.getElementById('speed-val');
+      const loopCheckbox = document.getElementById('loop');
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1a1d27);
+
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 500);
+      camera.position.set(0, 1.2, 3);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      viewport.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 0.85, 0);
+      controls.minDistance = 0.8;
+      controls.maxDistance = 15;
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+      scene.add(new THREE.HemisphereLight(0xddeeff, 0x445566, 0.9));
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+      keyLight.position.set(3, 6, 4);
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xaabbcc, 0.7);
+      fillLight.position.set(-4, 3, -2);
+      scene.add(fillLight);
+
+      const backLight = new THREE.DirectionalLight(0xffffff, 0.4);
+      backLight.position.set(0, 2, -4);
+      scene.add(backLight);
+
+      scene.add(new THREE.GridHelper(6, 12, 0x3a4255, 0x252a36));
+
+      const loader = new FBXLoader();
+      let baseCharacter = null;
+      let displayModel = null;
+      let mixer = null;
+      let activeAction = null;
+      let selectedButton = null;
+      let files = [];
+      let cameraInitialized = false;
+
+      function showLoading(text, isError = false) {
+        loadingEl.textContent = text;
+        loadingEl.classList.toggle('error', isError);
+        loadingEl.classList.add('visible');
+      }
+
+      function hideLoading() {
+        loadingEl.classList.remove('visible', 'error');
+        loadingEl.textContent = 'Loading…';
+      }
+
+      function prepareMesh(object) {
+        object.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            child.frustumCulled = false;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const mat of mats) {
+              if (!mat) continue;
+              mat.fog = false;
+              if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+              if (mat.emissiveMap) mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+            }
+          }
+        });
+      }
+
+      function normalizeAndCenter(object) {
+        object.updateMatrixWorld(true);
+        let box = new THREE.Box3().setFromObject(object);
+        let size = box.getSize(new THREE.Vector3());
+
+        // Mixamo FBX files use centimeters — scale to ~1.7 m tall
+        if (size.y > 5) {
+          object.scale.multiplyScalar(1.7 / size.y);
+          object.updateMatrixWorld(true);
+          box = new THREE.Box3().setFromObject(object);
+          size = box.getSize(new THREE.Vector3());
+        }
+
+        const center = box.getCenter(new THREE.Vector3());
+        object.position.x -= center.x;
+        object.position.z -= center.z;
+        object.position.y -= box.min.y;
+
+        return size.y || 1.7;
+      }
+
+      function frameCamera(height) {
+        controls.target.set(0, height * 0.45, 0);
+        camera.position.set(height * 0.6, height * 0.5, height * 1.8);
+        controls.minDistance = height * 0.4;
+        controls.maxDistance = height * 6;
+        controls.update();
+      }
+
+      function groupFor(name) {
+        const lower = name.toLowerCase();
+        if (lower.includes('death')) return 'Death';
+        if (lower.includes('jump')) return 'Jump';
+        if (lower.includes('sprint')) return 'Sprint';
+        if (lower.includes('run')) return 'Run';
+        if (lower.includes('walk')) return 'Walk';
+        if (lower.includes('crouch')) return 'Crouch';
+        if (lower.includes('turn')) return 'Turn';
+        if (lower.includes('idle')) return 'Idle';
+        if (lower.includes('erika') || lower.includes('archer')) return 'Character';
+        return 'Other';
+      }
+
+      function buildFileList(filter = '') {
+        fileList.innerHTML = '';
+        const query = filter.trim().toLowerCase();
+        const filtered = files.filter((f) => f.toLowerCase().includes(query));
+        const groups = new Map();
+        for (const file of filtered) {
+          const group = groupFor(file.replace('.fbx', ''));
+          if (!groups.has(group)) groups.set(group, []);
+          groups.get(group).push(file);
+        }
+        const order = ['Character', 'Idle', 'Walk', 'Run', 'Sprint', 'Jump', 'Crouch', 'Turn', 'Death', 'Other'];
+        for (const group of order) {
+          const items = groups.get(group);
+          if (!items?.length) continue;
+          const label = document.createElement('li');
+          label.className = 'group-label';
+          label.textContent = group;
+          fileList.appendChild(label);
+          for (const file of items) {
+            const li = document.createElement('li');
+            const btn = document.createElement('button');
+            btn.textContent = file.replace('.fbx', '');
+            btn.dataset.file = file;
+            btn.addEventListener('click', () => loadFile(file, btn));
+            li.appendChild(btn);
+            fileList.appendChild(li);
+          }
+        }
+      }
+
+      function removeDisplayModel() {
+        if (mixer) {
+          mixer.stopAllAction();
+          mixer = null;
+        }
+        activeAction = null;
+        if (displayModel) {
+          scene.remove(displayModel);
+          displayModel = null;
+        }
+      }
+
+      function setupAnimations(object, clips) {
+        const animations = clips ?? object.animations;
+        if (!animations.length) {
+          btnPlay.disabled = true;
+          btnPlay.textContent = '—';
+          return null;
+        }
+        const newMixer = new THREE.AnimationMixer(object);
+        activeAction = newMixer.clipAction(animations[0]);
+        activeAction.setLoop(loopCheckbox.checked ? THREE.LoopRepeat : THREE.LoopOnce);
+        activeAction.clampWhenFinished = true;
+        activeAction.play();
+        btnPlay.disabled = false;
+        btnPlay.textContent = '⏸';
+        newMixer.timeScale = parseFloat(speedInput.value);
+        return newMixer;
+      }
+
+      async function loadBaseCharacter() {
+        if (baseCharacter) return baseCharacter;
+        showLoading('Loading character model…');
+        baseCharacter = await loader.loadAsync(`/fbx/${encodeURIComponent(BASE_CHARACTER)}`);
+        prepareMesh(baseCharacter);
+        return baseCharacter;
+      }
+
+      async function loadFile(filename, button) {
+        if (selectedButton) selectedButton.classList.remove('active');
+        selectedButton = button;
+        button.classList.add('active');
+        currentFileEl.textContent = filename.replace('.fbx', '');
+        showLoading('Loading…');
+        removeDisplayModel();
+
+        try {
+          await loadBaseCharacter();
+          displayModel = SkeletonUtils.clone(baseCharacter);
+          scene.add(displayModel);
+
+          let clips;
+          if (filename === BASE_CHARACTER) {
+            clips = baseCharacter.animations;
+          } else {
+            const animSource = await loader.loadAsync(`/fbx/${encodeURIComponent(filename)}`);
+            clips = animSource.animations;
+            if (!clips.length) {
+              throw new Error('No animation found in file');
+            }
+          }
+
+          mixer = setupAnimations(displayModel, clips);
+          if (mixer) mixer.update(0);
+
+          const height = normalizeAndCenter(displayModel);
+          if (!cameraInitialized) {
+            frameCamera(height);
+            cameraInitialized = true;
+          }
+        } catch (err) {
+          console.error(err);
+          currentFileEl.textContent = `Failed: ${filename}`;
+          showLoading(`Failed to load ${filename}`, true);
+          setTimeout(hideLoading, 3000);
+          return;
+        }
+        hideLoading();
+      }
+
+      btnPlay.addEventListener('click', () => {
+        if (!activeAction) return;
+        if (activeAction.isRunning() && !activeAction.paused) {
+          activeAction.paused = true;
+          btnPlay.textContent = '▶';
+        } else {
+          activeAction.paused = false;
+          btnPlay.textContent = '⏸';
+        }
+      });
+
+      speedInput.addEventListener('input', () => {
+        const speed = parseFloat(speedInput.value);
+        speedVal.textContent = `${speed.toFixed(1)}×`;
+        if (mixer) mixer.timeScale = speed;
+      });
+
+      loopCheckbox.addEventListener('change', () => {
+        if (!activeAction) return;
+        activeAction.setLoop(loopCheckbox.checked ? THREE.LoopRepeat : THREE.LoopOnce);
+      });
+
+      searchInput.addEventListener('input', () => buildFileList(searchInput.value));
+
+      function resize() {
+        const w = viewport.clientWidth;
+        const h = viewport.clientHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        if (mixer) mixer.update(clock.getDelta());
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      async function init() {
+        resize();
+        window.addEventListener('resize', resize);
+        animate();
+
+        try {
+          const res = await fetch('/fbx-manifest.json');
+          if (!res.ok) throw new Error(`Manifest not found (${res.status})`);
+          files = await res.json();
+        } catch (err) {
+          console.error(err);
+          showLoading('Could not load file list — run: node scripts/generate-manifest.js', true);
+          return;
+        }
+
+        buildFileList();
+        const defaultFile = files.find((f) => f.toLowerCase() === 'idle.fbx') ?? files[0];
+        const defaultBtn = fileList.querySelector(`button[data-file="${CSS.escape(defaultFile)}"]`);
+        if (defaultBtn) await loadFile(defaultFile, defaultBtn);
+      }
+
+      init().catch((err) => {
+        console.error(err);
+        showLoading('Failed to start viewer — check browser console', true);
+      });
+    </script>
+  </body>
+</html>

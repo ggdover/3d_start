@@ -1,29 +1,21 @@
-[gd_scene load_steps=5 format=3 uid="uid://main8way"]
+[gd_scene load_steps=6 format=3 uid="uid://main8way"]
 
-[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
-[ext_resource type="Script" path="res://scripts/isometric_camera.gd" id="2_camera"]
-
-[sub_resource type="PlaneMesh" id="PlaneMesh_floor"]
-size = Vector2(30, 30)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
-size = Vector3(30, 0.2, 30)
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://scenes/terrain.tscn" id="2_terrain"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="3_player"]
+[ext_resource type="Script" path="res://scripts/isometric_camera.gd" id="4_camera"]
 
 [node name="Main" type="Node3D"]
+script = ExtResource("1_main")
 
-[node name="Ground" type="StaticBody3D" parent="."]
+[node name="Terrain" parent="." instance=ExtResource("2_terrain")]
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
-mesh = SubResource("PlaneMesh_floor")
+[node name="Monsters" type="Node3D" parent="."]
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
-shape = SubResource("BoxShape3D_floor")
-
-[node name="Player" parent="." instance=ExtResource("1_player")]
+[node name="Player" parent="." instance=ExtResource("3_player")]
 
 [node name="Camera3D" type="Camera3D" parent="."]
-script = ExtResource("2_camera")
+script = ExtResource("4_camera")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.433013, 0.25, 0, 0.5, 0.866025, -0.5, -0.75, 0.433013, 0, 6, 0)
@@ -39,8 +31,17 @@ light_energy = 0.35
 [node name="Hint" type="Label" parent="UI"]
 offset_left = 12.0
 offset_top = 12.0
-offset_right = 480.0
+offset_right = 560.0
 offset_bottom = 40.0
 theme_override_colors/font_color = Color(0.85, 0.88, 0.95, 1)
 theme_override_font_sizes/font_size = 16
-text = "WASD — move (camera relative)   |   Idle when still"
+text = "WASD — move   |   Mouse — aim   |   LMB — shoot arrow"
+
+[node name="AnimDebug" type="Label" parent="UI"]
+offset_left = 12.0
+offset_top = 40.0
+offset_right = 520.0
+offset_bottom = 90.0
+theme_override_colors/font_color = Color(0.65, 0.95, 0.75, 1)
+theme_override_font_sizes/font_size = 14
+text = "Animation: idle"

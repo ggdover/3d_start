@@ -2,8 +2,10 @@ extends CharacterBody3D
 
 const MOVE_SPEED := 4.0
 const ANIM_BLEND := 0.15
-## Mixamo run cycles are authored facing +Z; Godot forward is -Z.
-const MODEL_YAW_OFFSET := PI
+const ARROW_SCENE := preload("res://scenes/arrow.tscn")
+## Capsule bottom sits this far above the CharacterBody3D origin (see player.tscn).
+const FEET_LOCAL_Y := 0.1
+const AIM_PLANE_HEIGHT := 1.0
 
 const ANIM_FILES := {
 	"idle": "res://fbx/idle.fbx",
@@ -11,23 +13,27 @@ const ANIM_FILES := {
 	"run_backward": "res://fbx/run backward.fbx",
 	"run_left": "res://fbx/run left.fbx",
 	"run_right": "res://fbx/run right.fbx",
-	"run_forward_left": "res://fbx/run forward left.fbx",
-	"run_forward_right": "res://fbx/run forward right.fbx",
-	"run_backward_left": "res://fbx/run backward left.fbx",
-	"run_backward_right": "res://fbx/run backward right.fbx",
 }
 
 @onready var _model: Node3D = $Model
 @onready var _anim_player: AnimationPlayer = _find_animation_player(_model)
 
 var _current_anim: StringName = &""
+var _debug_forward: float = 0.0
+var _debug_right: float = 0.0
+var _debug_label: Label
 
 
 func _ready() -> void:
+	add_to_group("player")
 	_align_model_to_floor()
 	_load_animations()
-	_face_screen_up()
+	_debug_label = get_tree().root.get_node_or_null("Main/UI/AnimDebug") as Label
+	_face_mouse()
 	_play_animation(&"idle")
+	_update_debug_label()
+	await get_tree().physics_frame
+	_snap_to_terrain()
 
 
 func _align_model_to_floor() -> void:
@@ -53,7 +59,7 @@ func _find_mesh_instances(node: Node) -> Array[MeshInstance3D]:
 
 
 func _physics_process(_delta: float) -> void:
-	_face_screen_up()
+	_face_mouse()
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 
@@ -61,26 +67,77 @@ func _physics_process(_delta: float) -> void:
 		var direction := _screen_relative_direction(input_dir)
 		velocity.x = direction.x * MOVE_SPEED
 		velocity.z = direction.z * MOVE_SPEED
-		_play_animation(_animation_for_input(input_dir))
+		_play_animation(_animation_for_movement(direction))
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, MOVE_SPEED)
 		velocity.z = move_toward(velocity.z, 0.0, MOVE_SPEED)
+		_debug_forward = 0.0
+		_debug_right = 0.0
 		_play_animation(&"idle")
 
 	move_and_slide()
+	_snap_to_terrain()
 	_ensure_animation_playing()
+	_update_debug_label()
 
 
-func _face_screen_up() -> void:
-	var cam := get_viewport().get_camera_3d()
-	if cam == null:
-		return
-	# Match movement: +basis.z on XZ is toward the top of the screen.
-	var face := Vector3(cam.global_transform.basis.z.x, 0.0, cam.global_transform.basis.z.z)
-	if face.length_squared() < 0.001:
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("attack"):
+		_fire_arrow()
+
+
+func _fire_arrow() -> void:
+	var aim_point := _mouse_aim_point()
+	var spawn := Vector3(global_position.x, global_position.y + AIM_PLANE_HEIGHT, global_position.z)
+	var aim := aim_point - spawn
+	aim.y = 0.0
+	if aim.length_squared() < 0.01:
+		aim = Vector3(-_model.global_transform.basis.z.x, 0.0, -_model.global_transform.basis.z.z)
+	aim = aim.normalized()
+	spawn += aim * 0.5
+
+	var arrow: Area3D = ARROW_SCENE.instantiate()
+	get_parent().add_child(arrow)
+	arrow.setup(spawn, aim)
+
+
+func _snap_to_terrain() -> void:
+	var terrain := get_tree().get_first_node_in_group("terrain")
+	if terrain and terrain.has_method("get_height_at"):
+		var ground_y: float = terrain.get_height_at(global_position.x, global_position.z)
+		global_position.y = ground_y - FEET_LOCAL_Y
+
+
+func _face_mouse() -> void:
+	var target := _mouse_aim_point()
+	var face := target - global_position
+	face.y = 0.0
+	if face.length_squared() < 0.01:
 		return
 	face = face.normalized()
-	_model.rotation.y = atan2(face.x, face.z) + MODEL_YAW_OFFSET
+	_model.rotation.y = atan2(face.x, face.z)
+
+
+## Project the mouse cursor onto a flat horizontal plane at chest height.
+## This matches what you see on screen in an isometric view (unlike terrain raycasts).
+func _mouse_aim_point() -> Vector3:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return global_position + Vector3.FORWARD
+
+	var mouse_pos := get_viewport().get_mouse_position()
+	var ray_origin := cam.project_ray_origin(mouse_pos)
+	var ray_dir := cam.project_ray_normal(mouse_pos)
+	var plane_y := global_position.y + AIM_PLANE_HEIGHT
+	var plane := Plane(Vector3.UP, plane_y)
+	var hit: Variant = plane.intersects_ray(ray_origin, ray_dir)
+	if hit != null:
+		return hit as Vector3
+
+	var flat := Vector3(ray_dir.x, 0.0, ray_dir.z)
+	if flat.length_squared() > 0.001:
+		return global_position + flat.normalized() * 20.0
+	return global_position + Vector3.FORWARD * 20.0
 
 
 func _screen_relative_direction(input: Vector2) -> Vector3:
@@ -89,7 +146,6 @@ func _screen_relative_direction(input: Vector2) -> Vector3:
 		return Vector3(input.x, 0.0, input.y).normalized()
 
 	var basis := cam.global_transform.basis
-	# +basis.z on XZ is toward the top of the screen (old -basis.z went the other way).
 	var screen_up := Vector3(basis.z.x, 0.0, basis.z.z)
 	var screen_right := Vector3(basis.x.x, 0.0, basis.x.z)
 	if screen_up.length_squared() > 0.0001:
@@ -99,29 +155,39 @@ func _screen_relative_direction(input: Vector2) -> Vector3:
 	return (screen_right * input.x + screen_up * input.y).normalized()
 
 
-func _animation_for_input(input: Vector2) -> StringName:
-	var forward := input.y > 0.25
-	var backward := input.y < -0.25
-	var left := input.x < -0.25
-	var right := input.x > 0.25
+func _animation_for_movement(move_dir: Vector3) -> StringName:
+	var char_forward := Vector3(-_model.global_transform.basis.z.x, 0.0, -_model.global_transform.basis.z.z)
+	var char_right := Vector3(_model.global_transform.basis.x.x, 0.0, _model.global_transform.basis.x.z)
+	if char_forward.length_squared() < 0.0001:
+		return &"idle"
+	char_forward = char_forward.normalized()
+	char_right = char_right.normalized()
 
-	if forward and left:
-		return &"run_backward_left"
-	if forward and right:
-		return &"run_backward_right"
-	if backward and left:
-		return &"run_forward_left"
-	if backward and right:
-		return &"run_forward_right"
-	if forward:
-		return &"run_backward"
-	if backward:
-		return &"run_forward"
-	if left:
-		return &"run_left"
-	if right:
-		return &"run_right"
+	var forward_amt := move_dir.dot(char_forward)
+	var right_amt := move_dir.dot(char_right)
+	_debug_forward = forward_amt
+	_debug_right = right_amt
+
+	# Diagonals use whichever axis is stronger (forward/back vs strafe).
+	if abs(forward_amt) >= abs(right_amt):
+		if forward_amt > 0.25:
+			return &"run_backward"
+		if forward_amt < -0.25:
+			return &"run_forward"
+	else:
+		if right_amt > 0.25:
+			return &"run_left"
+		if right_amt < -0.25:
+			return &"run_right"
 	return &"idle"
+
+
+func _update_debug_label() -> void:
+	if _debug_label == null:
+		return
+	_debug_label.text = "Animation: %s\nRelative move  forward: %+.2f  right: %+.2f" % [
+		String(_current_anim), _debug_forward, _debug_right,
+	]
 
 
 func _play_animation(name: StringName) -> void:
@@ -163,7 +229,6 @@ func _load_animations() -> void:
 
 
 func _strip_root_motion(animation: Animation) -> void:
-	# Mixamo root motion lives on the Hips position track; looping it snaps the mesh back.
 	for i in range(animation.get_track_count() - 1, -1, -1):
 		if animation.track_get_type(i) != Animation.TYPE_POSITION_3D:
 			continue

@@ -1,0 +1,26 @@
+# Godot 4+ editor cache and imported binaries
+.godot/
+
+# Godot 3 legacy import cache
+.import/
+
+# Export
+export/
+export_presets.cfg
+*.exe
+*.x86_64
+*.pck
+
+# Imported translations (usually generated)
+*.translation
+
+# C# / Mono
+.mono/
+data_*/
+mono_crash.*
+
+# Android
+.gradle/
+
+# Extracted FBX textures (recreated on import; .import files are tracked)
+fbx/Erika Archer_*.png

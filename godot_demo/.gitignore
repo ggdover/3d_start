@@ -21,6 +21,3 @@ mono_crash.*
 
 # Android
 .gradle/
-
-# Extracted FBX textures (recreated on import; .import files are tracked)
-fbx/Erika Archer_*.png
